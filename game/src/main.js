@@ -2,7 +2,9 @@
 //
 // Run structure: 4 duels against named opponents. Each turn: 3 energy, draw 5, play cards,
 // end turn, the opponent executes its telegraphed intent. Playing 3 cards of one suit in a
-// turn fires SUIT RESONANCE. Win a duel to draft 1 of 3 cards and shop 4 relics with gold.
+// turn fires SUIT RESONANCE; a card whose suit counters the opponent's suit (BLADE > PULSE >
+// AEGIS > SURGE > ARCANA > BLADE) lands +3, badged COUNTER +3 in hand and on the table row
+// of cards played this turn. Win a duel to draft 1 of 3 cards and shop 4 relics with gold.
 // Beat THE HOUSE for the victory screen; fall and the defeat screen offers an instant retry.
 //
 // Controls: mouse click cards/buttons, keys 1-9 play a card, Enter/E ends the turn,
@@ -10,7 +12,7 @@
 // ?seed=N fixes the shuffle. ?shot=title|battle|draft|win|lose stages a screenshot scene
 // by playing the real state machine into that moment (used for screenshots/, never in play).
 
-import { SUITS, SUIT_KEYS, RESONANCE, CARDS, STARTER_DECK, DRAFT_POOL, RELICS, OPPONENTS, RANKS } from './cards.js';
+import { SUITS, SUIT_KEYS, RESONANCE, COUNTERS, counterSuitAgainst, counterBoost, CARDS, STARTER_DECK, DRAFT_POOL, RELICS, OPPONENTS, RANKS } from './cards.js';
 import { initAudio, toggleMute, isMuted, sfx, musicTick } from './audio.js';
 import { background, drawCard, drawCardBack, drawAvatar, hpBar, button, panel, text, wrap, rr } from './render.js';
 
@@ -36,7 +38,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const S = {
   screen: 'title',           // title | battle | draft | win | lose
   help: false, time: 0, lockUntil: 0, shake: 0,
-  duel: 0, turn: 1, score: 0, gold: 0, combo: 0, bestCombo: 0, resonances: 0, cardsPlayed: 0,
+  duel: 0, turn: 1, score: 0, gold: 0, combo: 0, bestCombo: 0, resonances: 0, cardsPlayed: 0, counters: 0,
+  playedThisTurn: [], flyCards: [], dealAt: -10,
   deck: [], drawPile: [], discard: [], hand: [], relics: [], thorns: 0,
   player: { hp: 64, maxHp: 64, block: 0, energy: 3, maxEnergy: 3 },
   opp: null, intentIdx: 0, suitCount: {}, log: [], dialogue: '',
@@ -59,7 +62,8 @@ function banner(text, color = '#ffe95e') { S.banner = { text, color, t: 0 }; }
 
 // ---------- run / duel flow ----------
 function newRun() {
-  S.duel = 0; S.score = 0; S.gold = 30; S.combo = 0; S.bestCombo = 0; S.resonances = 0; S.cardsPlayed = 0;
+  S.duel = 0; S.score = 0; S.gold = 30; S.combo = 0; S.bestCombo = 0; S.resonances = 0; S.cardsPlayed = 0; S.counters = 0;
+  S.playedThisTurn = []; S.flyCards = [];
   S.deck = [...STARTER_DECK]; S.relics = []; S.thorns = 0;
   S.player = { hp: 64, maxHp: 64, block: 0, energy: 3, maxEnergy: 3 };
   startDuel(0);
@@ -91,7 +95,7 @@ function beginTurn(first = false) {
   const p = S.player;
   p.block = 0;
   p.energy = p.maxEnergy + (first && S.relics.includes('coil') ? 1 : 0);
-  S.suitCount = {}; S.combo = 0;
+  S.suitCount = {}; S.combo = 0; S.playedThisTurn = []; S.dealAt = S.time;
   drawCards(5 + (S.relics.includes('sleeve') ? 1 : 0));
   if (!first) S.turn++;
 }
@@ -110,9 +114,9 @@ function damageOpp(amount, label) {
   o.hp -= dealt;
   S.score += dealt * 10;
   S.oppFlash = 0.25; S.shake = Math.max(S.shake, dealt >= 12 ? 7 : 3);
-  float(640, 190, `−${dealt}`, '#ff5e5e', dealt >= 12);
-  if (blocked) float(640, 222, `blocked ${blocked}`, '#9fd8ff');
-  burst(640, 205, '#ff5e5e', dealt >= 12 ? 26 : 14);
+  float(500, 150, `−${dealt}`, '#ff5e5e', dealt >= 12);
+  if (blocked) float(500, 182, `blocked ${blocked}`, '#9fd8ff');
+  burst(470, 196, '#ff5e5e', dealt >= 12 ? 26 : 14);
   sfx.hit();
   if (o.hp > 0 && o.hp <= o.maxHp / 2 && S.dialogue === o.intro) S.dialogue = o.hurt;
   if (label) log(label);
@@ -125,9 +129,9 @@ function damagePlayer(amount, label) {
   const dealt = amount - blocked;
   p.hp -= dealt;
   S.playerFlash = 0.25; S.shake = Math.max(S.shake, dealt >= 12 ? 8 : 4);
-  float(150, 470, `−${dealt} HP`, '#ff5e5e', dealt >= 12);
-  if (blocked) float(150, 500, `blocked ${blocked}`, '#9fd8ff');
-  burst(150, 490, '#ff5e5e', 14);
+  float(150, 430, `−${dealt} HP`, '#ff5e5e', dealt >= 12);
+  if (blocked) float(150, 458, `blocked ${blocked}`, '#9fd8ff');
+  burst(150, 470, '#ff5e5e', 14);
   sfx.hurt();
   if (label) log(label);
   const thorn = S.thorns + (S.relics.includes('chip') ? 3 : 0);
@@ -137,12 +141,12 @@ function damagePlayer(amount, label) {
 function healPlayer(amount) {
   const before = S.player.hp;
   S.player.hp = clamp(S.player.hp + amount, 0, S.player.maxHp);
-  float(150, 440, `+${S.player.hp - before} HP`, '#4dff88');
+  float(150, 430, `+${S.player.hp - before} HP`, '#4dff88');
   burst(150, 470, '#4dff88', 12); sfx.heal();
 }
 function gainBlock(amount) {
   S.player.block += amount;
-  float(150, 414, `+${amount} BLOCK`, '#9fd8ff'); sfx.block();
+  float(150, 430, `+${amount} BLOCK`, '#9fd8ff'); sfx.block();
 }
 
 function applyEffects(fx, sourceName) {
@@ -151,7 +155,7 @@ function applyEffects(fx, sourceName) {
   if (fx.block) gainBlock(fx.block);
   if (fx.heal) healPlayer(fx.heal);
   if (fx.draw) { drawCards(fx.draw); sfx.draw(); log(`Drew ${fx.draw} card${fx.draw > 1 ? 's' : ''}.`); }
-  if (fx.energy) { S.player.energy += fx.energy; float(150, 410, `+${fx.energy} ENERGY`, '#ffe95e'); }
+  if (fx.energy) { S.player.energy += fx.energy; float(150, 430, `+${fx.energy} ENERGY`, '#ffe95e'); }
   if (fx.thorns) { S.thorns += fx.thorns; log(`Thorns +${fx.thorns} for this duel.`); }
   if (sourceName) log(sourceName);
 }
@@ -167,15 +171,26 @@ function playCard(index) {
     return;
   }
   S.player.energy -= card.cost;
+  const from = S.handRects && S.handRects[index]
+    ? { x: S.handRects[index].x + 72, y: S.handRects[index].y + 102 } : { x: 640, y: 660 };
   S.hand.splice(index, 1);
   S.discard.push(id);
   S.lastPlayed = id;
+  S.playedThisTurn.push(id);
+  S.flyCards.push({ id, x0: from.x, y0: from.y, slot: S.playedThisTurn.length - 1, t: 0 });
   S.cardsPlayed++; S.combo++; S.bestCombo = Math.max(S.bestCombo, S.combo);
   S.score += 25 + S.combo * 5;
   sfx.play();
   burst(640, 430, SUITS[card.suit].color, 10);
-  log(`Played ${card.name} (${SUITS[card.suit].glyph} ${SUITS[card.suit].name}).`);
-  applyEffects(card);
+  // Suit Counter: this suit beats the opponent's suit, so its main number lands +3.
+  const isCounter = COUNTERS[card.suit] === S.opp.suit;
+  if (isCounter) {
+    S.counters++; S.score += 50; sfx.counter();
+    float(640, 330, '⚔ COUNTER +3', '#ffe95e', true);
+    burst(640, 400, '#ffe95e', 22);
+    log(`COUNTER! ${card.name} (${SUITS[card.suit].glyph}) beats ${SUITS[S.opp.suit].glyph} — +3.`);
+  } else log(`Played ${card.name} (${SUITS[card.suit].glyph} ${SUITS[card.suit].name}).`);
+  applyEffects(isCounter ? counterBoost(card) : card);
   if (S.screen !== 'battle') return;
   // Suit Resonance: the third card of one suit this turn fires its bonus, once per suit.
   S.suitCount[card.suit] = (S.suitCount[card.suit] || 0) + 1;
@@ -199,10 +214,10 @@ function endTurn() {
   o.block = 0; // opponent block expires as its turn begins
   log(`${o.name}: ${intentText(it)}.`);
   if (it.kind === 'attack') damagePlayer(it.amt, `${o.name} hits you for ${it.amt}.`);
-  else if (it.kind === 'defend') { o.block += it.amt; float(640, 150, `+${it.amt} BLOCK`, '#9fd8ff'); sfx.block(); }
+  else if (it.kind === 'defend') { o.block += it.amt; float(500, 140, `+${it.amt} BLOCK`, '#9fd8ff'); sfx.block(); }
   else if (it.kind === 'charge') { banner(`${o.name} IS CHARGING A HEAVY BLOW`, '#ff5e5e'); sfx.deny(); }
-  else if (it.kind === 'drain') { damagePlayer(it.amt, `${o.name} drains ${it.amt}.`); if (S.screen === 'battle') { o.hp = clamp(o.hp + Math.floor(it.amt / 2), 0, o.maxHp); float(760, 160, `+${Math.floor(it.amt / 2)} HP`, '#4dff88'); } }
-  else if (it.kind === 'heal') { o.hp = clamp(o.hp + it.amt, 0, o.maxHp); float(640, 150, `+${it.amt} HP`, '#4dff88'); sfx.heal(); }
+  else if (it.kind === 'drain') { damagePlayer(it.amt, `${o.name} drains ${it.amt}.`); if (S.screen === 'battle') { o.hp = clamp(o.hp + Math.floor(it.amt / 2), 0, o.maxHp); float(570, 150, `+${Math.floor(it.amt / 2)} HP`, '#4dff88'); } }
+  else if (it.kind === 'heal') { o.hp = clamp(o.hp + it.amt, 0, o.maxHp); float(500, 140, `+${it.amt} HP`, '#4dff88'); sfx.heal(); }
   else if (it.kind === 'hex') { S.hexed = true; banner('HEXED — −1 ENERGY NEXT TURN', '#c07bff'); }
   S.intentIdx++;
   if (S.screen !== 'battle') return;
@@ -249,6 +264,16 @@ function gameOver(won) {
 const rankOf = (score) => RANKS.find(([min]) => score >= min)[1];
 const starsOf = () => S.player.hp >= S.player.maxHp * 0.66 ? 3 : S.player.hp >= S.player.maxHp * 0.33 ? 2 : 1;
 
+// End-screen achievements: six named feats checked against the run's own stats.
+function achievementsOf(won) {
+  const all = [
+    ['Resonance Master', S.resonances >= 3], ['Counter Specialist', S.counters >= 5],
+    ['Combo King ×5', S.bestCombo >= 5], ['Relic Collector', S.relics.length >= 2],
+    ['Untouchable', won && S.player.hp >= S.player.maxHp * 0.66], ['House Breaker', won],
+  ];
+  return { earned: all.filter(([, ok]) => ok).map(([name]) => name), total: all.length };
+}
+
 // ---------- screens ----------
 
 function regButton(id, x, y, w, h) { buttons.push({ id, x, y, w, h }); return S.mouse.x >= x && S.mouse.x <= x + w && S.mouse.y >= y && S.mouse.y <= y + h; }
@@ -268,16 +293,33 @@ function topBar() {
 }
 
 function resonanceTracker(x, y) {
-  panel(ctx, x, y, 264, 64);
-  text(ctx, 'SUIT RESONANCE — 3 of a suit = bonus', x + 132, y + 15, 12, '#ffe95e', 'center', 900);
+  panel(ctx, x, y, 264, 84);
+  text(ctx, 'SUIT RESONANCE — 3 of a suit = bonus', x + 132, y + 16, 12.5, '#ffe95e', 'center', 900);
   SUIT_KEYS.forEach((k, i) => {
     const cx = x + 32 + i * 50, n = S.suitCount[k] || 0, suit = SUITS[k];
-    text(ctx, suit.glyph, cx, y + 40, 26, n ? suit.color : 'rgba(200,215,255,0.35)', 'center', 900);
+    text(ctx, suit.glyph, cx, y + 44, 30, n ? suit.color : 'rgba(200,215,255,0.35)', 'center', 900);
     for (let p = 0; p < 3; p++) {
-      ctx.beginPath(); ctx.arc(cx - 14 + p * 14, y + 56, 4.5, 0, Math.PI * 2);
+      ctx.beginPath(); ctx.arc(cx - 15 + p * 15, y + 68, 5.5, 0, Math.PI * 2);
       ctx.fillStyle = p < n ? suit.color : 'rgba(255,255,255,0.18)'; ctx.fill();
     }
   });
+}
+
+// The table row: every card played this turn, face up, so the resonance build is visible.
+function playedThisTurnRow() {
+  panel(ctx, 300, 324, 680, 166, 'rgba(5,8,24,0.66)', 'rgba(90,140,255,0.4)');
+  const suits = S.playedThisTurn.map((id) => SUITS[CARDS[id].suit].glyph).join(' ');
+  text(ctx, S.playedThisTurn.length
+    ? `PLAYED THIS TURN  ${suits}   ·   COMBO ×${S.combo}`
+    : 'PLAYED THIS TURN — 3 of one suit fires its RESONANCE',
+    640, 340, 15, '#9fd8ff', 'center', 900);
+  const n = S.playedThisTurn.length, cw = 102, ch = 136, gap = 110;
+  const startX = 640 - (gap * Math.max(0, n - 1) + cw) / 2;
+  S.playedThisTurn.forEach((id, i) => {
+    const card = CARDS[id];
+    drawCard(ctx, card, startX + i * gap, 348, cw, ch, { counter: COUNTERS[card.suit] === S.opp.suit });
+  });
+  if (!n) text(ctx, 'Your played cards land here, face up.', 640, 420, 18, 'rgba(201,216,255,0.6)', 'center', 700);
 }
 
 function drawBattle() {
@@ -285,85 +327,92 @@ function drawBattle() {
   background(ctx, W, H, S.time, o.color);
   topBar();
 
-  // opponent zone
+  // opponent zone: portrait left, name / weak-to chip / life right — readable at thumbnail
   panel(ctx, 300, 72, 680, 248, 'rgba(10,14,34,0.72)', o.color + '88');
-  drawAvatar(ctx, o, S.duel, 640, 182, 56, S.oppFlash, S.time);
-  text(ctx, o.name, 640, 90, 29, '#ffffff', 'center', 900);
-  text(ctx, o.title, 640, 114, 15, o.color, 'center', 700);
-  hpBar(ctx, 470, 256, 340, 30, o.hp, o.maxHp, '#ff4d7e', `${Math.max(0, o.hp)} / ${o.maxHp} HP`);
-  if (o.block > 0) text(ctx, `🛡 ${o.block}`, 845, 271, 22, '#9fd8ff', 'left', 900);
+  drawAvatar(ctx, o, S.duel, 470, 200, 62, S.oppFlash, S.time);
+  text(ctx, o.name, 600, 108, 34, '#ffffff', 'left', 900);
+  text(ctx, o.title, 600, 140, 17, o.color, 'left', 700);
+  const weak = counterSuitAgainst(o.suit);
+  panel(ctx, 600, 156, 352, 38, 'rgba(60,45,0,0.85)', '#ffe95e');
+  text(ctx, `${SUITS[o.suit].glyph} ${SUITS[o.suit].name} · WEAK TO ${SUITS[weak].glyph} ${SUITS[weak].name} +3`,
+    776, 176, 16.5, '#ffe95e', 'center', 900);
+  hpBar(ctx, 600, 210, 352, 36, o.hp, o.maxHp, '#ff4d7e', `${Math.max(0, o.hp)} / ${o.maxHp} HP`);
+  text(ctx, o.block > 0 ? `🛡 BLOCK ${o.block}` : `Duel ${S.duel + 1} of 4 · beat ${o.name} to advance`,
+    600, 272, 16, o.block > 0 ? '#9fd8ff' : '#c9d8ff', 'left', 800);
   // intent telegraph
   const it = intent();
   const danger = it.kind === 'attack' && it.amt >= 16 || it.kind === 'charge';
-  panel(ctx, 1010, 72, 252, 92, danger ? 'rgba(90,10,20,0.9)' : 'rgba(10,14,34,0.88)', danger ? '#ff5e5e' : '#ffc53d');
-  text(ctx, 'NEXT MOVE', 1136, 92, 13, '#ffc53d', 'center', 900);
-  text(ctx, intentText(it), 1136, 122, 23, danger ? '#ff8a8a' : '#ffffff', 'center', 900);
-  text(ctx, it.kind === 'charge' ? 'Block up or finish it!' : 'Plan your block.', 1136, 148, 13, '#c9d8ff', 'center', 600);
-  // opponent hand (face down) + dialogue
-  for (let i = 0; i < 4; i++) drawCardBack(ctx, 1018 + i * 58, 178, 78, 112, o.color, (i - 1.5) * 0.07);
-  panel(ctx, 18, 72, 264, 150);
-  text(ctx, '💬 ' + o.name, 150, 92, 14, o.color, 'center', 900);
-  wrap(ctx, S.dialogue, 150, 124, 232, 16, '#eaf2ff', 21);
-  resonanceTracker(18, 232);
-  // combat log
-  panel(ctx, 18, 306, 264, 96, 'rgba(5,8,24,0.78)');
-  text(ctx, 'BATTLE LOG', 32, 322, 12.5, '#9fd8ff', 'left', 900);
-  S.log.forEach((l, i) => text(ctx, '• ' + (l.length > 36 ? l.slice(0, 35) + '…' : l), 32, 342 + i * 16, 12, i ? 'rgba(220,232,255,0.65)' : '#ffffff', 'left', 600));
+  panel(ctx, 1010, 72, 252, 108, danger ? 'rgba(90,10,20,0.92)' : 'rgba(10,14,34,0.88)', danger ? '#ff5e5e' : '#ffc53d');
+  text(ctx, 'NEXT MOVE', 1136, 94, 14, '#ffc53d', 'center', 900);
+  text(ctx, intentText(it), 1136, 126, 26, danger ? '#ff8a8a' : '#ffffff', 'center', 900);
+  text(ctx, it.kind === 'charge' ? 'Block up or finish it!' : 'Plan your block.', 1136, 156, 14, '#c9d8ff', 'center', 600);
+  // opponent hand (face down), labelled
+  text(ctx, `${o.name}'S HAND`, 1136, 200, 14, o.color, 'center', 900);
+  for (let i = 0; i < 4; i++) drawCardBack(ctx, 1022 + i * 56, 214, 74, 106, o.color, (i - 1.5) * 0.07);
+  // dialogue + resonance + log, left column
+  panel(ctx, 18, 72, 264, 124);
+  text(ctx, '💬 ' + o.name, 150, 92, 15, o.color, 'center', 900);
+  wrap(ctx, S.dialogue, 150, 122, 232, 17, '#eaf2ff', 22);
+  resonanceTracker(18, 206);
+  panel(ctx, 18, 300, 264, 92, 'rgba(5,8,24,0.78)');
+  text(ctx, 'BATTLE LOG', 32, 316, 13, '#9fd8ff', 'left', 900);
+  S.log.slice(0, 3).forEach((l, i) => text(ctx, '• ' + (l.length > 34 ? l.slice(0, 33) + '…' : l), 32, 338 + i * 18, 12.5, i ? 'rgba(220,232,255,0.65)' : '#ffffff', 'left', 600));
 
-  // center table: last played card
-  panel(ctx, 556, 330, 168, 94, 'rgba(5,8,24,0.6)', 'rgba(90,140,255,0.3)');
-  if (S.lastPlayed) drawCard(ctx, CARDS[S.lastPlayed], 608, 334, 64, 86, { dim: true });
-  text(ctx, 'LAST PLAYED', 640, 322, 11.5, '#9fd8ff', 'center', 900);
-  text(ctx, '♠  ♥  ♦  ♣  ★', 420, 378, 24, 'rgba(200,215,255,0.28)', 'center', 900);
-  text(ctx, '★  ♣  ♦  ♥  ♠', 860, 378, 24, 'rgba(200,215,255,0.28)', 'center', 900);
+  playedThisTurnRow();
 
   // player panel
-  panel(ctx, 18, 420, 264, 150, 'rgba(10,14,34,0.9)', S.playerFlash > 0 ? '#ff5e5e' : '#4dff8888');
-  text(ctx, '❦ YOU — IVY', 150, 442, 18, '#4dff88', 'center', 900);
-  hpBar(ctx, 36, 458, 228, 28, p.hp, p.maxHp, '#4dff88', `${p.hp} / ${p.maxHp} HP`);
-  text(ctx, `🛡 BLOCK ${p.block}`, 84, 506, 17, '#9fd8ff', 'center', 900);
-  text(ctx, `COMBO ×${S.combo}`, 208, 506, 17, '#ffe95e', 'center', 900);
+  panel(ctx, 18, 402, 264, 150, 'rgba(10,14,34,0.9)', S.playerFlash > 0 ? '#ff5e5e' : '#4dff8888');
+  text(ctx, '❦ YOU — IVY', 150, 424, 19, '#4dff88', 'center', 900);
+  hpBar(ctx, 36, 442, 228, 30, p.hp, p.maxHp, '#4dff88', `${p.hp} / ${p.maxHp} HP`);
+  text(ctx, `🛡 BLOCK ${p.block}`, 84, 488, 18, '#9fd8ff', 'center', 900);
+  text(ctx, `COMBO ×${S.combo}`, 208, 488, 18, '#ffe95e', 'center', 900);
   for (let i = 0; i < Math.max(p.maxEnergy, p.energy); i++) {
-    ctx.beginPath(); ctx.arc(56 + i * 40, 540, 16, 0, Math.PI * 2);
+    ctx.beginPath(); ctx.arc(56 + i * 42, 524, 17, 0, Math.PI * 2);
     ctx.fillStyle = i < p.energy ? '#ffe95e' : 'rgba(255,255,255,0.14)'; ctx.fill();
     ctx.strokeStyle = '#fff3b0'; ctx.lineWidth = 1.5; ctx.stroke();
-    if (i < p.energy) text(ctx, '⚡', 56 + i * 40, 541, 15, '#1a1400', 'center', 900);
+    if (i < p.energy) text(ctx, '⚡', 56 + i * 42, 525, 16, '#1a1400', 'center', 900);
   }
-  text(ctx, 'ENERGY', 212, 540, 13, '#ffe95e', 'center', 900);
-  if (S.relics.length) text(ctx, 'RELICS: ' + S.relics.map(id => RELICS.find(r => r.id === id).glyph).join(' '), 150, 592, 15, '#ffc53d', 'center', 800);
+  text(ctx, 'ENERGY', 214, 524, 14, '#ffe95e', 'center', 900);
+  // piles + relics, bottom left
+  drawCardBack(ctx, 34, 572, 72, 104, '#37e6ff', -0.05);
+  text(ctx, `DRAW ${S.drawPile.length}`, 70, 694, 14, '#9fd8ff', 'center', 900);
+  drawCardBack(ctx, 132, 572, 72, 104, '#ff4d7e', 0.05);
+  text(ctx, `DISCARD ${S.discard.length}`, 168, 694, 13, '#ff9db8', 'center', 900);
+  if (S.relics.length) text(ctx, 'RELICS: ' + S.relics.map(id => RELICS.find(r => r.id === id).glyph).join(' '), 122, 726, 16, '#ffc53d', 'center', 800);
 
-  // piles
-  drawCardBack(ctx, 34, 632, 78, 112, '#37e6ff', -0.05);
-  text(ctx, `DRAW ${S.drawPile.length}`, 73, 762, 14, '#9fd8ff', 'center', 900);
-  drawCardBack(ctx, 140, 632, 78, 112, '#ff4d7e', 0.05);
-  text(ctx, `DISCARD ${S.discard.length}`, 179, 762, 13, '#ff9db8', 'center', 900);
-
-  // hand
-  const n = S.hand.length, cw = 142, ch = 200, gap = Math.min(148, (726 - cw) / Math.max(1, n - 1) || 148);
+  // hand, dealt with a staggered slide-up each turn; counter cards badged
+  const n = S.hand.length, cw = 144, ch = 204, gap = Math.min(150, (736 - cw) / Math.max(1, n - 1) || 150);
   const startX = 640 - (gap * (n - 1) + cw) / 2;
   S.handRects = [];
   S.hand.forEach((id, i) => {
     const card = CARDS[id];
     const hov = S.hover === i;
-    const x = startX + i * gap, y = 566 - (hov ? 26 : 0) + Math.abs(i - (n - 1) / 2) * 5;
+    const deal = clamp((S.time - S.dealAt - i * 0.07) / 0.35, 0, 1);
+    const slide = (1 - deal) * (1 - deal) * 90;
+    const x = startX + i * gap, y = 556 - (hov ? 26 : 0) + Math.abs(i - (n - 1) / 2) * 5 + slide;
     S.handRects.push({ x, y, w: cw, h: ch });
     drawCard(ctx, card, x, y, cw, ch, {
       affordable: card.cost <= p.energy, hover: hov, focus: S.focus === i,
       dim: card.cost > p.energy, keyHint: String(i + 1),
+      counter: COUNTERS[card.suit] === o.suit,
     });
   });
   if (!n) text(ctx, 'Hand empty — end your turn.', 640, 650, 22, '#c9d8ff', 'center', 700);
 
-  const endHov = regButton('end', 1010, 470, 252, 72);
-  button(ctx, 1010, 470, 252, 72, 'END TURN ▸', { color: '#ffe95e', hover: endHov, size: 26 });
-  wrap(ctx, `Turn ${S.turn} · Enter = end turn · keys 1–${Math.max(1, n)} play a card`, 1136, 556, 240, 13.5, '#c9d8ff', 17);
-  panel(ctx, 1010, 592, 252, 128, 'rgba(5,8,24,0.78)');
-  text(ctx, 'DUEL LADDER', 1136, 610, 13, '#ffe95e', 'center', 900);
+  const endHov = regButton('end', 1010, 332, 252, 76);
+  button(ctx, 1010, 332, 252, 76, 'END TURN ▸', { color: '#ffe95e', hover: endHov, size: 27 });
+  wrap(ctx, `Turn ${S.turn} · Enter = end turn · keys 1–${Math.max(1, n)} play a card`, 1136, 426, 240, 14, '#c9d8ff', 18);
+  panel(ctx, 1010, 462, 252, 132, 'rgba(5,8,24,0.78)');
+  text(ctx, 'DUEL LADDER', 1136, 482, 14, '#ffe95e', 'center', 900);
   OPPONENTS.forEach((op, i) => {
-    const y = 634 + i * 21, done = i < S.duel, now = i === S.duel;
-    text(ctx, `${done ? '✓' : now ? '▸' : '·'} ${i + 1}. ${op.name} — ${op.hp} HP`, 1136, y, 13.5,
+    const y = 508 + i * 22, done = i < S.duel, now = i === S.duel;
+    text(ctx, `${done ? '✓' : now ? '▸' : '·'} ${i + 1}. ${op.name} — ${op.hp} HP`, 1136, y, 14.5,
       done ? '#4dff88' : now ? '#ffffff' : 'rgba(200,215,255,0.45)', 'center', now ? 900 : 600);
   });
+  panel(ctx, 1010, 606, 252, 118, 'rgba(60,45,0,0.55)', 'rgba(255,233,94,0.6)');
+  text(ctx, 'SUIT COUNTER CYCLE', 1136, 626, 14, '#ffe95e', 'center', 900);
+  text(ctx, '♠ > ♥ > ♦ > ♣ > ★ > ♠', 1136, 656, 21, '#ffffff', 'center', 900);
+  wrap(ctx, 'A counter card lands +3 on its main number.', 1136, 684, 228, 13.5, '#c9d8ff', 17);
 }
 
 function drawTitle() {
@@ -380,12 +429,12 @@ function drawTitle() {
   text(ctx, 'IVY ARCANA', 640, 118, 92, '#ffffff', 'center', 900);
   ctx.restore();
   text(ctx, '❦  N E O N   D U E L   O F   S U I T S  ❦', 640, 176, 26, '#ffe95e', 'center', 900);
-  text(ctx, '4 duels · 18 cards · 5 suits · 4 relics · one named twist: SUIT RESONANCE', 640, 214, 19, '#c9d8ff', 'center', 700);
+  text(ctx, '4 duels · 18 cards · 5 suits · SUIT RESONANCE + SUIT COUNTER', 640, 214, 19, '#c9d8ff', 'center', 700);
   const hov = regButton('start', 490, 240, 300, 66);
   button(ctx, 490, 240, 300, 66, '▶  START THE DUEL', { color: '#4dff88', hover: hov, size: 25 });
   panel(ctx, 340, 622, 600, 128);
   text(ctx, 'HOW TO PLAY', 640, 644, 15, '#ffe95e', 'center', 900);
-  wrap(ctx, 'Click a card (or press 1–5) to play it. 3 energy per turn, draw 5. Play 3 cards of one suit in a turn to fire its RESONANCE. The NEXT MOVE panel telegraphs the enemy — block the heavy blows. Win duels, draft cards, buy relics, beat THE HOUSE.', 640, 668, 560, 15, '#dbe7ff', 20);
+  wrap(ctx, 'Click a card (or press 1–5) to play it. 3 energy per turn, draw 5. Play 3 of one suit to fire its RESONANCE; a COUNTER card (♠>♥>♦>♣>★>♠) lands +3 on the suit it beats. NEXT MOVE telegraphs the enemy — block the heavy blows, draft, buy relics, beat THE HOUSE.', 640, 668, 560, 15, '#dbe7ff', 20);
   if (S.best) text(ctx, `BEST SCORE ${S.best.toLocaleString()}`, 640, 772, 16, '#ffc53d', 'center', 900);
 }
 
@@ -419,34 +468,44 @@ function drawEnd(won) {
   const o = S.opp;
   background(ctx, W, H, S.time, won ? '#ffe95e' : '#ff4d7e');
   if (won) {
-    text(ctx, '★ ★ ★'.slice(0, starsOf() * 2 - 1), 640, 120, 54, '#ffe95e', 'center', 900);
-    ctx.save(); ctx.shadowColor = '#ffe95e'; ctx.shadowBlur = 30;
-    text(ctx, 'YOU BEAT THE HOUSE!', 640, 196, 64, '#ffffff', 'center', 900);
+    // victory sunburst behind the headline, confetti particles on top (drawFx)
+    ctx.save(); ctx.translate(640, 210); ctx.globalAlpha = 0.13; ctx.fillStyle = '#ffe95e';
+    for (let i = 0; i < 12; i++) {
+      ctx.rotate(Math.PI / 6);
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(560, -34); ctx.lineTo(560, 34); ctx.closePath(); ctx.fill();
+    }
     ctx.restore();
-    text(ctx, '“Then take the table, Ivy. It was always yours.”', 640, 248, 20, '#c9d8ff', 'center', 600);
+    text(ctx, '★ ★ ★'.slice(0, starsOf() * 2 - 1), 640, 104, 56, '#ffe95e', 'center', 900);
+    ctx.save(); ctx.shadowColor = '#ffe95e'; ctx.shadowBlur = 30;
+    text(ctx, 'YOU BEAT THE HOUSE!', 640, 176, 66, '#ffffff', 'center', 900);
+    ctx.restore();
+    text(ctx, '“Then take the table, Ivy. It was always yours.”', 640, 228, 20, '#c9d8ff', 'center', 600);
   } else {
-    drawAvatar(ctx, o, S.duel, 640, 190, 74, 0, S.time);
-    text(ctx, 'DEFEATED', 640, 330, 64, '#ff8a8a', 'center', 900);
-    text(ctx, `${o.name} ${o.title} wins duel ${S.duel + 1} of 4. The ivy will grow again.`, 640, 378, 20, '#c9d8ff', 'center', 600);
+    drawAvatar(ctx, o, S.duel, 640, 176, 78, 0, S.time);
+    text(ctx, 'DEFEATED', 640, 322, 66, '#ff8a8a', 'center', 900);
+    text(ctx, `${o.name} ${o.title} wins duel ${S.duel + 1} of 4. The ivy will grow again.`, 640, 370, 20, '#c9d8ff', 'center', 600);
   }
-  panel(ctx, 390, won ? 292 : 416, 500, 196);
+  const ach = achievementsOf(won);
+  panel(ctx, 370, won ? 262 : 402, 540, 226);
   const rows = [
     ['FINAL SCORE', S.score.toLocaleString()], ['RANK', rankOf(S.score)],
     ['CARDS PLAYED', String(S.cardsPlayed)], ['RESONANCES FIRED', String(S.resonances)],
-    ['BEST COMBO', '×' + S.bestCombo], ['BEST SCORE EVER', S.best.toLocaleString()],
+    ['COUNTERS LANDED', String(S.counters)], ['BEST COMBO', '×' + S.bestCombo],
+    ['ACHIEVEMENTS', `${ach.earned.length} / ${ach.total}`],
   ];
   rows.forEach(([k, v], i) => {
-    const y = (won ? 322 : 446) + i * 29;
-    text(ctx, k, 430, y, 16, '#9fd8ff', 'left', 800);
-    text(ctx, v, 850, y, 18, '#ffffff', 'right', 900);
+    const y = (won ? 290 : 430) + i * 28;
+    text(ctx, k, 410, y, 16, '#9fd8ff', 'left', 800);
+    text(ctx, v, 870, y, 18, '#ffffff', 'right', 900);
   });
+  if (ach.earned.length) text(ctx, '🏆 ' + ach.earned.join(' · '), 640, (won ? 262 : 402) + 252, 15.5, '#ffe95e', 'center', 800);
   if (won) ['execution', 'fortune', 'supernova'].forEach((id, i) => {
-    ctx.save(); ctx.translate(640 + (i - 1) * 150, 692); ctx.rotate((i - 1) * 0.1); ctx.translate(-55, -77);
-    drawCard(ctx, CARDS[id], 0, 0, 110, 154, {}); ctx.restore();
+    ctx.save(); ctx.translate(640 + (i - 1) * 158, 700); ctx.rotate((i - 1) * 0.09); ctx.translate(-62, -87);
+    drawCard(ctx, CARDS[id], 0, 0, 124, 174, {}); ctx.restore();
   });
-  else text(ctx, 'TIP: draft block and heal before Madame Hex — and never eat a CHARGING blow unblocked.', 640, 742, 16, '#ffc53d', 'center', 700);
-  const hov = regButton('restart', 490, won ? 524 : 640, 300, 66);
-  button(ctx, 490, won ? 524 : 640, 300, 66, '↻  PLAY AGAIN (R)', { color: '#4dff88', hover: hov, size: 24 });
+  else text(ctx, 'TIP: draft block and heal before Madame Hex — and never eat a CHARGING blow unblocked.', 640, 756, 16, '#ffc53d', 'center', 700);
+  const hov = regButton('restart', 490, won ? 540 : 678, 300, 62);
+  button(ctx, 490, won ? 540 : 678, 300, 62, '↻  PLAY AGAIN (R)', { color: '#4dff88', hover: hov, size: 24 });
 }
 
 function drawHelp() {
@@ -460,17 +519,30 @@ function drawHelp() {
     'SUIT RESONANCE: play 3 cards of one suit in a turn for a bonus —',
     '   ♠ BLADE +7 damage · ♥ PULSE heal 7 · ♦ AEGIS +9 block',
     '   ♣ SURGE draw 2 +1 energy · ★ ARCANA +5 dmg, heal 4, +5 block',
+    'SUIT COUNTER: ♠ beats ♥ beats ♦ beats ♣ beats ★ beats ♠. A card whose suit',
+    '   counters the opponent\'s suit lands +3 on its main number (COUNTER +3 badge).',
     'Block (🛡) absorbs damage, then expires at the start of your next turn.',
     'The NEXT MOVE panel telegraphs the enemy intent — block CHARGING heavy blows.',
     'Win a duel: draft 1 of 3 cards, spend gold on 4 relics, heal is scarce — draft wisely.',
     'Keys: ←/→ focus card · Enter play focused / end turn · H help · M mute · R restart.',
   ];
-  lines.forEach((l, i) => text(ctx, l, 640, 212 + i * 34, 17.5, '#eaf2ff', 'center', 600));
+  lines.forEach((l, i) => text(ctx, l, 640, 204 + i * 32, 17.5, '#eaf2ff', 'center', 600));
   const hov = regButton('help-close', 540, 592, 200, 54);
   button(ctx, 540, 592, 200, 54, 'CLOSE (H)', { color: '#ffe95e', hover: hov, size: 19 });
 }
 
 function drawFx(dt) {
+  // played cards fly from the hand to their table-row slot, shrinking as they land
+  for (const f of S.flyCards) {
+    const n = Math.max(1, S.playedThisTurn.length);
+    const tx = 640 - (110 * (n - 1) + 102) / 2 + f.slot * 110 + 51, ty = 416;
+    const e = 1 - Math.pow(1 - clamp(f.t / 0.38, 0, 1), 3);
+    const x = f.x0 + (tx - f.x0) * e, y = f.y0 + (ty - f.y0) * e - Math.sin(e * Math.PI) * 46;
+    const w = 144 + (102 - 144) * e, h = 204 + (136 - 204) * e;
+    ctx.save(); ctx.translate(x, y); ctx.rotate((1 - e) * -0.14); ctx.translate(-w / 2, -h / 2);
+    drawCard(ctx, CARDS[f.id], 0, 0, w, h, {});
+    ctx.restore();
+  }
   for (const p of S.particles) {
     ctx.globalAlpha = clamp(1 - p.t / p.life, 0, 1);
     ctx.fillStyle = p.color;
@@ -487,8 +559,9 @@ function drawFx(dt) {
   if (S.banner && S.banner.t < 2.2) {
     const a = S.banner.t < 0.2 ? S.banner.t / 0.2 : clamp((2.2 - S.banner.t) / 0.5, 0, 1);
     ctx.globalAlpha = a;
-    panel(ctx, 290, 432, 700, 58, 'rgba(5,8,24,0.92)', S.banner.color);
-    text(ctx, S.banner.text, 640, 462, S.banner.text.length > 42 ? 25 : 31, S.banner.color, 'center', 900);
+    const by = S.screen === 'battle' ? 492 : 432;
+    panel(ctx, 310, by, 660, 50, 'rgba(5,8,24,0.92)', S.banner.color);
+    text(ctx, S.banner.text, 640, by + 26, S.banner.text.length > 42 ? 24 : 29, S.banner.color, 'center', 900);
     ctx.globalAlpha = 1;
   }
 }
@@ -577,13 +650,14 @@ function stageShot() {
     startDuel(1);
     S.opp.hp = 41; S.player.hp = 47; S.player.block = 8; S.turn = 4; S.score = 2840; S.gold = 62;
     S.hand = ['slash', 'fangs', 'aegis', 'fortune', 'mend'];
-    S.suitCount = { spade: 2, diamond: 1 }; S.combo = 3; S.lastPlayed = 'riposte';
-    S.dialogue = OPPONENTS[1].hurt; S.intentIdx = 5; // CHARGING heavy blow next
-    S.log = ['Played Riposte (♠ BLADE).', 'Baron Volt strikes for 19 next!', 'Resonance: ♠ 2/3 — one more Blade!', 'Drew 2 cards.'];
+    S.suitCount = { spade: 2, diamond: 1 }; S.combo = 3; S.lastPlayed = 'aegis';
+    S.playedThisTurn = ['riposte', 'slash', 'aegis']; S.counters = 4; S.dealAt = -10; S.flyCards = [];
+    S.dialogue = OPPONENTS[1].hurt; S.intentIdx = 5; // 19-damage blow telegraphed next
+    S.log = ['COUNTER! Aegis Chip (♦) beats ♣ — +3.', 'Baron Volt strikes for 19 next!', 'Resonance: ♠ 2/3 — one more Blade!'];
     S.banner = { text: '♠ BLADE RESONANCE IN 1 — +7 DAMAGE', color: '#37e6ff', t: 0.4 };
     S.floats = []; S.particles = [];
-    float(745, 200, '−12', '#ff5e5e', true); float(150, 414, '+8 BLOCK', '#9fd8ff');
-    burst(640, 205, '#ff5e5e', 20); burst(640, 360, '#37e6ff', 18);
+    float(552, 128, '−12', '#ff5e5e', true);
+    burst(470, 196, '#ff5e5e', 20); burst(640, 400, '#ffe95e', 18);
     S.discard = ['slash', 'aegis', 'surge']; S.hover = 0; S.focus = 0;
   } else if (SHOT === 'draft') {
     newRun(); S.opp.hp = 1; damageOpp(5);
@@ -591,11 +665,12 @@ function stageShot() {
     S.banner = null; S.floats = []; S.particles = [];
   } else if (SHOT === 'win') {
     newRun(); S.duel = 3; S.opp = { ...OPPONENTS[3], hp: 0, maxHp: OPPONENTS[3].hp, block: 0 };
-    S.player.hp = 38; S.score = 8120; S.cardsPlayed = 47; S.resonances = 6; S.bestCombo = 5; S.gold = 74;
+    S.player.hp = 52; S.score = 8120; S.cardsPlayed = 47; S.resonances = 6; S.bestCombo = 5; S.gold = 74;
+    S.counters = 9; S.relics = ['chip', 'heart'];
     S.screen = 'win'; S.best = Math.max(S.best, S.score); S.floats = []; S.particles = [];
     burst(400, 260, '#ffe95e', 30); burst(880, 260, '#37e6ff', 30); burst(640, 180, '#ff4d7e', 30);
   } else if (SHOT === 'lose') {
-    newRun(); startDuel(2); S.player.hp = 0; S.score = 3410; S.cardsPlayed = 31; S.resonances = 3; S.bestCombo = 4;
+    newRun(); startDuel(2); S.player.hp = 0; S.score = 3410; S.cardsPlayed = 31; S.resonances = 3; S.bestCombo = 4; S.counters = 6;
     S.screen = 'lose'; S.best = Math.max(S.best, S.score); S.floats = []; S.particles = []; S.banner = null;
   }
   S.lockUntil = 0;
@@ -613,6 +688,8 @@ function frame(now) {
   if (S.banner) S.banner.t += dt;
   for (const f of S.floats) f.t += dt;
   S.floats = S.floats.filter(f => f.t < 1.5);
+  for (const f of S.flyCards) f.t += dt;
+  S.flyCards = S.flyCards.filter(f => f.t < 0.4);
   for (const p of S.particles) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 320 * dt; }
   S.particles = S.particles.filter(p => p.t < p.life);
   musicTick(dt, S.screen === 'battle' || S.screen === 'title');

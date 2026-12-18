@@ -36,6 +36,7 @@ export const sfx = {
   heal: () => { tone(523, 0.18, 'sine', 0.18); tone(784, 0.24, 'sine', 0.16, null, 0.09); },
   draw: () => tone(700, 0.07, 'triangle', 0.1, 980),
   resonance: () => [660, 880, 1100, 1320].forEach((f, i) => tone(f, 0.22, 'triangle', 0.18, null, i * 0.06)),
+  counter: () => { tone(1175, 0.1, 'square', 0.13); tone(1568, 0.16, 'square', 0.13, null, 0.06); tone(2093, 0.2, 'sine', 0.1, null, 0.12); },
   hurt: () => tone(140, 0.22, 'sawtooth', 0.24, 70),
   coin: () => { tone(988, 0.09, 'square', 0.12); tone(1319, 0.16, 'square', 0.12, null, 0.07); },
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.34, 'triangle', 0.2, null, i * 0.13)),

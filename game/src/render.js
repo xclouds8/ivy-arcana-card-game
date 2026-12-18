@@ -65,7 +65,7 @@ const RARITY = { common: '#7fa6d9', rare: '#37e6ff', epic: '#c07bff' };
 // One playable card. Big cost orb, huge suit, readable name/numbers/effect at thumbnail size.
 export function drawCard(ctx, card, x, y, w, h, opts = {}) {
   const suit = SUITS[card.suit];
-  const { affordable = true, hover = false, focus = false, dim = false, keyHint = null } = opts;
+  const { affordable = true, hover = false, focus = false, dim = false, keyHint = null, counter = false } = opts;
   ctx.save();
   if (dim) ctx.globalAlpha = 0.55;
   ctx.shadowColor = hover ? suit.color : 'rgba(0,0,0,0.7)';
@@ -92,24 +92,37 @@ export function drawCard(ctx, card, x, y, w, h, opts = {}) {
     text(ctx, mini, x + w / 2, y + h * 0.78, 13, '#ffffff', 'center', 900);
     ctx.restore(); return;
   }
-  // suit medallion + headline number
+  // suit medallion + headline number (counter cards show the boosted number, badged).
+  // Compact cards (the played-this-turn row) drop the effect text so nothing overlaps.
+  const compact = h < 150;
   ctx.save(); ctx.shadowColor = suit.color; ctx.shadowBlur = 18;
-  text(ctx, suit.glyph, x + w / 2, y + h * 0.30, h * 0.30, suit.color, 'center', 900);
+  text(ctx, suit.glyph, x + w / 2, y + h * (compact ? 0.25 : 0.27), h * (compact ? 0.22 : 0.27), suit.color, 'center', 900);
   ctx.restore();
-  const headline = card.dmg ? `${card.dmg}${card.hits ? `×${card.hits}` : ''} DMG`
-    : card.block ? `${card.block} BLOCK` : card.heal ? `+${card.heal} HP`
-    : card.draw ? `DRAW ${card.draw}` : card.energy ? `+${card.energy} ENERGY` : '';
-  text(ctx, headline, x + w / 2, y + h * 0.485, Math.max(17, w * 0.135), '#ffffff', 'center', 900);
+  const boost = counter ? 3 : 0;
+  const headline = card.dmg ? `${card.dmg + boost}${card.hits ? `×${card.hits}` : ''} DMG`
+    : card.block ? `${card.block + boost} BLOCK` : card.heal ? `+${card.heal + boost} HP`
+    : card.draw ? `DRAW ${card.draw + (counter ? 1 : 0)}` : card.energy ? `+${card.energy} ENERGY` : '';
+  text(ctx, headline, x + w / 2, y + h * 0.445, compact ? 15.5 : Math.max(17, w * 0.14), counter ? '#ffe95e' : '#ffffff', 'center', 900);
+  if (counter) {
+    const bx = compact ? x + w / 2 - 44 : x + w - 96, by = compact ? y + h * 0.68 : y + 34;
+    rr(ctx, bx, by, 88, 24, 12);
+    ctx.fillStyle = '#ffe95e'; ctx.fill();
+    ctx.strokeStyle = '#fff3b0'; ctx.lineWidth = 1.5; ctx.stroke();
+    text(ctx, '⚔ COUNTER +3', bx + 44, by + 13, 12, '#1a1400', 'center', 900);
+  }
 
   // name band + effect text
-  rr(ctx, x + 8, y + h * 0.545, w - 16, h * 0.135, 7);
+  rr(ctx, x + 8, y + h * 0.50, w - 16, h * 0.13, 7);
   ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fill();
-  let nameSize = w * 0.115;
+  let nameSize = w * 0.12;
   ctx.font = `900 ${nameSize}px ${FONT}`;
   while (ctx.measureText(card.name).width > w - 20 && nameSize > 11) { nameSize -= 1; ctx.font = `900 ${nameSize}px ${FONT}`; }
-  text(ctx, card.name, x + w / 2, y + h * 0.612, nameSize, '#ffe95e', 'center', 900);
-  wrap(ctx, card.text, x + w / 2, y + h * 0.735, w - 22, Math.max(12.5, w * 0.088), '#dbe7ff');
-  text(ctx, `${suit.glyph} ${suit.name}`, x + w / 2, y + h - 14, 12, suit.color, 'center', 800);
+  text(ctx, card.name, x + w / 2, y + h * 0.565, nameSize, '#ffe95e', 'center', 900);
+  if (!compact) {
+    const fxSize = h < 175 ? 11.5 : Math.max(12.5, w * 0.09);
+    wrap(ctx, card.text, x + w / 2, y + h * 0.685, w - 22, fxSize, '#dbe7ff', fxSize * 1.28);
+  }
+  text(ctx, `${suit.glyph} ${suit.name}`, x + w / 2, y + h - 13, 12, suit.color, 'center', 800);
   if (keyHint) {
     rr(ctx, x + w / 2 - 13, y - 13, 26, 26, 7);
     ctx.fillStyle = '#ffe95e'; ctx.fill();
@@ -143,46 +156,91 @@ export function drawAvatar(ctx, opp, index, x, y, r, flash = 0, time = 0) {
   halo.addColorStop(0, flash > 0 ? 'rgba(255,80,80,0.55)' : 'rgba(120,160,255,0.20)');
   halo.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(0, 0, r * 1.5, 0, Math.PI * 2); ctx.fill();
-  // shoulders / cloak
+  // shoulders / cloak with a V collar and a suit gem at the throat
   ctx.beginPath();
-  ctx.moveTo(-r * 0.95, r * 1.05); ctx.quadraticCurveTo(-r * 0.8, r * 0.25, -r * 0.38, r * 0.18);
-  ctx.lineTo(r * 0.38, r * 0.18); ctx.quadraticCurveTo(r * 0.8, r * 0.25, r * 0.95, r * 1.05);
+  ctx.moveTo(-r * 1.02, r * 1.08); ctx.quadraticCurveTo(-r * 0.88, r * 0.22, -r * 0.4, r * 0.14);
+  ctx.lineTo(r * 0.4, r * 0.14); ctx.quadraticCurveTo(r * 0.88, r * 0.22, r * 1.02, r * 1.08);
   ctx.closePath();
   const cg = ctx.createLinearGradient(0, 0, 0, r * 1.1);
-  cg.addColorStop(0, '#232c63'); cg.addColorStop(1, '#0a0e28');
+  cg.addColorStop(0, '#2a3470'); cg.addColorStop(1, '#0a0e28');
   ctx.fillStyle = cg; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-r * 0.4, r * 0.14); ctx.lineTo(0, r * 0.52); ctx.lineTo(r * 0.4, r * 0.14);
+  ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.stroke();
+  ctx.save(); ctx.translate(0, r * 0.34); ctx.rotate(Math.PI / 4);
+  ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 10;
+  ctx.fillRect(-r * 0.09, -r * 0.09, r * 0.18, r * 0.18); ctx.restore();
+  // hair mass behind the face, falling to the shoulders
+  ctx.beginPath();
+  ctx.arc(0, -r * 0.3, r * 0.64, Math.PI * 0.95, Math.PI * 2.05);
+  ctx.quadraticCurveTo(r * 0.72, r * 0.3, r * 0.5, r * 0.42);
+  ctx.lineTo(-r * 0.5, r * 0.42); ctx.quadraticCurveTo(-r * 0.72, r * 0.3, -r * 0.64, -r * 0.3);
+  ctx.closePath();
+  ctx.fillStyle = '#141a3d'; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.stroke();
   // head
-  ctx.beginPath(); ctx.arc(0, -r * 0.28, r * 0.52, 0, Math.PI * 2);
-  ctx.fillStyle = flash > 0 ? '#ffd9d9' : '#e8dcc8'; ctx.fill();
+  ctx.beginPath(); ctx.arc(0, -r * 0.28, r * 0.5, 0, Math.PI * 2);
+  const fg = ctx.createRadialGradient(-r * 0.15, -r * 0.45, r * 0.1, 0, -r * 0.28, r * 0.55);
+  fg.addColorStop(0, flash > 0 ? '#ffe3e3' : '#f4e8d2'); fg.addColorStop(1, flash > 0 ? '#ffc9c9' : '#d9c39c');
+  ctx.fillStyle = fg; ctx.fill();
   ctx.strokeStyle = c; ctx.lineWidth = 2.5; ctx.stroke();
-  // hood arc
-  ctx.beginPath(); ctx.arc(0, -r * 0.34, r * 0.66, Math.PI * 1.02, Math.PI * 1.98);
-  ctx.strokeStyle = c; ctx.lineWidth = r * 0.16; ctx.stroke();
-  // eyes + mouth
+  // fringe sweep + hood rim
+  ctx.beginPath(); ctx.arc(0, -r * 0.34, r * 0.62, Math.PI * 1.04, Math.PI * 1.96);
+  ctx.strokeStyle = c; ctx.lineWidth = r * 0.15; ctx.stroke();
+  ctx.beginPath(); ctx.arc(-r * 0.08, -r * 0.52, r * 0.42, Math.PI * 1.08, Math.PI * 1.72);
+  ctx.strokeStyle = '#141a3d'; ctx.lineWidth = r * 0.17; ctx.stroke();
+  // brows, glowing eyes, nose, mouth, cheek glow
+  ctx.strokeStyle = '#4a3826'; ctx.lineWidth = Math.max(2, r * 0.045); ctx.lineCap = 'round';
+  for (const s of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(s * r * 0.3, -r * 0.44); ctx.lineTo(s * r * 0.1, -r * 0.4); ctx.stroke();
+  }
   ctx.save(); ctx.shadowColor = c; ctx.shadowBlur = 12; ctx.fillStyle = c;
-  for (const dx of [-0.2, 0.2]) { ctx.beginPath(); ctx.arc(dx * r, -r * 0.3, r * 0.07, 0, Math.PI * 2); ctx.fill(); }
+  for (const dx of [-0.2, 0.2]) { ctx.beginPath(); ctx.ellipse(dx * r, -r * 0.3, r * 0.075, r * 0.095, 0, 0, Math.PI * 2); ctx.fill(); }
   ctx.restore();
-  ctx.beginPath(); ctx.arc(0, -r * 0.08, r * 0.16, Math.PI * 0.15, Math.PI * 0.85);
-  ctx.strokeStyle = '#5a4632'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, -r * 0.1, r * 0.17, Math.PI * 0.18, Math.PI * 0.82);
+  ctx.strokeStyle = '#7a4a3a'; ctx.lineWidth = Math.max(2.5, r * 0.05); ctx.stroke();
+  ctx.save(); ctx.globalAlpha = 0.16; ctx.fillStyle = c;
+  for (const dx of [-0.34, 0.34]) { ctx.beginPath(); ctx.ellipse(dx * r, -r * 0.13, r * 0.1, r * 0.055, 0, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
   // headgear per duelist
   ctx.fillStyle = c; ctx.strokeStyle = c;
-  if (index === 0) { // cardsharp: tilted mini top hat
+  if (index === 0) { // cardsharp: tilted mini top hat + a held ace
     ctx.save(); ctx.translate(r * 0.3, -r * 0.92); ctx.rotate(0.28);
     ctx.fillRect(-r * 0.3, -r * 0.42, r * 0.6, r * 0.42); ctx.fillRect(-r * 0.48, -r * 0.05, r * 0.96, r * 0.1);
     ctx.restore();
-  } else if (index === 1) { // baron: lightning crest
+    ctx.save(); ctx.translate(r * 0.78, r * 0.52); ctx.rotate(0.22);
+    rr(ctx, -r * 0.17, -r * 0.26, r * 0.34, r * 0.52, 4);
+    ctx.fillStyle = '#f4e8d2'; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.stroke();
+    text(ctx, '♠', 0, 0, r * 0.34, c, 'center', 900); ctx.restore();
+  } else if (index === 1) { // baron: lightning crest + monocle on a chain
     ctx.beginPath();
     ctx.moveTo(0, -r * 1.35); ctx.lineTo(r * 0.22, -r * 0.95); ctx.lineTo(r * 0.02, -r * 0.95);
     ctx.lineTo(r * 0.3, -r * 0.55); ctx.lineTo(-r * 0.18, -r * 0.9); ctx.lineTo(r * 0.02, -r * 0.9);
     ctx.closePath(); ctx.fill();
-  } else if (index === 2) { // oracle: crescent veil pins
+    ctx.beginPath(); ctx.arc(r * 0.2, -r * 0.3, r * 0.17, 0, Math.PI * 2);
+    ctx.strokeStyle = '#ffe95e'; ctx.lineWidth = Math.max(2.5, r * 0.05); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(r * 0.34, -r * 0.18); ctx.quadraticCurveTo(r * 0.55, r * 0.25, r * 0.3, r * 0.55);
+    ctx.strokeStyle = 'rgba(255,233,94,0.75)'; ctx.lineWidth = 2; ctx.stroke();
+  } else if (index === 2) { // oracle: crescent veil pins + translucent veil
     ctx.beginPath(); ctx.arc(0, -r * 1.02, r * 0.3, Math.PI * 0.2, Math.PI * 1.5); ctx.lineWidth = r * 0.12; ctx.stroke();
     for (const dx of [-0.62, 0.62]) { ctx.beginPath(); ctx.arc(dx * r, -r * 0.55, r * 0.09, 0, Math.PI * 2); ctx.fill(); }
-  } else { // the house: crown of suits
+    ctx.save(); ctx.globalAlpha = 0.2; ctx.fillStyle = c;
+    ctx.beginPath(); ctx.moveTo(-r * 0.58, -r * 0.62);
+    ctx.quadraticCurveTo(0, -r * 0.2, r * 0.58, -r * 0.62);
+    ctx.quadraticCurveTo(r * 0.66, r * 0.35, r * 0.44, r * 0.5);
+    ctx.lineTo(-r * 0.44, r * 0.5); ctx.quadraticCurveTo(-r * 0.66, r * 0.35, -r * 0.58, -r * 0.62);
+    ctx.closePath(); ctx.fill(); ctx.restore();
+  } else { // the house: crown of suits + half mask
     ctx.beginPath();
     ctx.moveTo(-r * 0.55, -r * 0.78); ctx.lineTo(-r * 0.55, -r * 1.2); ctx.lineTo(-r * 0.2, -r * 0.92);
     ctx.lineTo(0, -r * 1.32); ctx.lineTo(r * 0.2, -r * 0.92); ctx.lineTo(r * 0.55, -r * 1.2);
     ctx.lineTo(r * 0.55, -r * 0.78); ctx.closePath(); ctx.fill();
+    ctx.save(); ctx.globalAlpha = 0.92;
+    ctx.beginPath(); ctx.arc(0, -r * 0.3, r * 0.5, Math.PI * 1.06, Math.PI * 1.94);
+    ctx.quadraticCurveTo(0, -r * 0.02, -r * 0.5, -r * 0.3); ctx.closePath();
+    ctx.fillStyle = '#1b1050'; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.stroke();
+    ctx.restore();
+    ctx.save(); ctx.shadowColor = c; ctx.shadowBlur = 14; ctx.fillStyle = '#ffffff';
+    for (const dx of [-0.2, 0.2]) { ctx.beginPath(); ctx.ellipse(dx * r, -r * 0.3, r * 0.07, r * 0.09, 0, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore();
   }
   // suit emblem on cloak
   text(ctx, SUITS[opp.suit].glyph, 0, r * 0.62, r * 0.52, c, 'center', 900);
@@ -200,7 +258,9 @@ export function hpBar(ctx, x, y, w, h, hp, maxHp, color, label) {
   }
   ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1.5;
   rr(ctx, x, y, w, h, h / 2); ctx.stroke();
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 5;
   text(ctx, label, x + w / 2, y + h / 2 + 1, h * 0.72, '#ffffff', 'center', 900);
+  ctx.restore();
 }
 
 export function button(ctx, x, y, w, h, label, opts = {}) {

@@ -1,8 +1,11 @@
 // Ivy Arcana — card pool, suits, opponents, relics. All names and art direction are original.
 //
-// The one named twist: SUIT RESONANCE. Playing three cards of the same suit in a single turn
-// fires that suit's resonance bonus (see RESONANCE). The tracker on the table shows live pips,
-// so every turn is a small puzzle: spend energy now, or steer the hand toward a resonance?
+// Two named twists. SUIT RESONANCE: playing three cards of the same suit in a single turn
+// fires that suit's resonance bonus (see RESONANCE). SUIT COUNTER: each suit beats the next
+// in the cycle BLADE > PULSE > AEGIS > SURGE > ARCANA > BLADE (see COUNTERS) — a card whose
+// suit counters the opponent's suit hits for +3 on its main number, badged COUNTER +3 in hand.
+// The tracker and the weak-to chip on the table show both live, so every turn is a small
+// puzzle: spend energy now, steer toward a resonance, or hold the counter card for the blow?
 
 export const SUITS = {
   spade:   { glyph: '♠', name: 'BLADE',  color: '#37e6ff', dark: '#0b3d4d' },
@@ -12,6 +15,19 @@ export const SUITS = {
   star:    { glyph: '★', name: 'ARCANA', color: '#c07bff', dark: '#33104d' },
 };
 export const SUIT_KEYS = Object.keys(SUITS);
+
+// COUNTERS[a] = the suit a beats. A counter card's main number (damage, block or heal)
+// gains +3 against an opponent of the beaten suit; draw/energy cards gain +1 draw instead.
+export const COUNTERS = { spade: 'heart', heart: 'diamond', diamond: 'club', club: 'star', star: 'spade' };
+export const counterSuitAgainst = (suit) => SUIT_KEYS.find((k) => COUNTERS[k] === suit);
+export const counterBoost = (card) => {
+  const fx = { ...card };
+  if (fx.dmg) fx.dmg += 3;
+  else if (fx.block) fx.block += 3;
+  else if (fx.heal) fx.heal += 3;
+  else fx.draw = (fx.draw || 0) + 1;
+  return fx;
+};
 
 export const RESONANCE = {
   spade:   { label: 'BLADE RESONANCE',  text: '+7 damage',        dmg: 7 },

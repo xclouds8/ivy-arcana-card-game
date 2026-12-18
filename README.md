@@ -10,12 +10,13 @@ An original neon card battler for the make.fun [best card game](https://make.fun
 
 Four duels against named opponents — Mira the Cardsharp, Baron Volt, Madame Hex, and THE HOUSE, Sovereign of Suits. Each turn: 3 energy, draw 5, play cards, end turn; the opponent then executes its telegraphed **NEXT MOVE** (attack / defend / charge / drain / heal / hex), so blocking the heavy blows is a real decision.
 
-**The named twist: SUIT RESONANCE.** Play 3 cards of one suit in a single turn to fire its bonus — ♠ BLADE +7 damage, ♥ PULSE heal 7, ♦ AEGIS +9 block, ♣ SURGE draw 2 +1 energy, ★ ARCANA +5 damage, heal 4, +5 block. The live resonance tracker on the table turns every hand into a small puzzle: spend now, or steer toward a resonance?
+**Two named twists.** **SUIT RESONANCE:** play 3 cards of one suit in a single turn to fire its bonus — ♠ BLADE +7 damage, ♥ PULSE heal 7, ♦ AEGIS +9 block, ♣ SURGE draw 2 +1 energy, ★ ARCANA +5 damage, heal 4, +5 block. **SUIT COUNTER:** each suit beats the next in the cycle ♠ > ♥ > ♦ > ♣ > ★ > ♠, and a card whose suit counters the opponent's suit lands +3 on its main number — badged **COUNTER +3** in hand, with the opponent's weak-to suit chipped on the table. The live resonance tracker, the face-up row of cards played this turn and the counter cycle panel turn every hand into a small puzzle: spend now, steer toward a resonance, or hold the counter card?
 
 - 18 original cards across 5 suits, rarities, multi-hit strikes, thorns, draw and energy effects
 - Win a duel: draft 1 of 3 cards and shop 4 relics with gold (Ivory Chip, Neon Heart, Overclock Coil, Gilded Sleeve)
-- Visible HP/block/energy/combo/score/gold, battle log, opponent dialogue, duel ladder
-- Title, battle, draft, victory (stars + rank) and defeat screens; best score saved locally
+- Visible HP/block/energy/combo/score/gold, battle log, opponent dialogue, duel ladder, opponent hand
+- Cards fly from hand to the table row, hands deal with a staggered slide, victory sunburst + confetti
+- Title, battle, draft, victory (stars + rank + 6 achievements) and defeat screens; best score saved locally
 - Mouse and keyboard (1–9 play, Enter/E end turn, arrows focus, H help, M mute, R restart)
 - Generative WebAudio music and SFX — no audio files; all art is drawn in canvas, no image files
 - `?seed=N` fixes the shuffle; `?shot=title|battle|draft|win|lose` stages the screenshot scenes
