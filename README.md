@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/best-card-game-20261218-0000/xclouds8/ivy-arcana-card-game/rank.svg)](https://make.fun/c/best-card-game-20261218-0000)
 [![reward](https://make.fun/badge/best-card-game-20261218-0000/xclouds8/ivy-arcana-card-game/reward.svg)](https://make.fun/c/best-card-game-20261218-0000)
 
-An original neon card battler for the make.fun [best card game](https://make.fun/c/best-card-game-20261218-0000) bounty. Static files, no build step, no network: open `game/index.html` in desktop Chrome (or run `node serve.ts` and visit the local page).
+An original neon card battler for the make.fun [best card game](https://make.fun/c/best-card-game-20261218-0000) bounty ([bounty page](https://make.fun/bounty/best-card-game-20261218-0000)). Static files, no build step, no network: open `game/index.html` in desktop Chrome (or run `node serve.ts` and visit the local page).
 
 ## The game
 
