@@ -1,0 +1,31 @@
+# Ivy Arcana — Neon Duel of Suits
+
+[![make.fun](https://make.fun/badge/best-card-game-20261218-0000.svg)](https://make.fun/c/best-card-game-20261218-0000)
+[![rank](https://make.fun/badge/best-card-game-20261218-0000/xclouds8/ivy-arcana-card-game/rank.svg)](https://make.fun/c/best-card-game-20261218-0000)
+[![reward](https://make.fun/badge/best-card-game-20261218-0000/xclouds8/ivy-arcana-card-game/reward.svg)](https://make.fun/c/best-card-game-20261218-0000)
+
+An original neon card battler for the make.fun [best card game](https://make.fun/c/best-card-game-20261218-0000) bounty. Static files, no build step, no network: open `game/index.html` in desktop Chrome (or run `node serve.ts` and visit the local page).
+
+## The game
+
+Four duels against named opponents — Mira the Cardsharp, Baron Volt, Madame Hex, and THE HOUSE, Sovereign of Suits. Each turn: 3 energy, draw 5, play cards, end turn; the opponent then executes its telegraphed **NEXT MOVE** (attack / defend / charge / drain / heal / hex), so blocking the heavy blows is a real decision.
+
+**The named twist: SUIT RESONANCE.** Play 3 cards of one suit in a single turn to fire its bonus — ♠ BLADE +7 damage, ♥ PULSE heal 7, ♦ AEGIS +9 block, ♣ SURGE draw 2 +1 energy, ★ ARCANA +5 damage, heal 4, +5 block. The live resonance tracker on the table turns every hand into a small puzzle: spend now, or steer toward a resonance?
+
+- 18 original cards across 5 suits, rarities, multi-hit strikes, thorns, draw and energy effects
+- Win a duel: draft 1 of 3 cards and shop 4 relics with gold (Ivory Chip, Neon Heart, Overclock Coil, Gilded Sleeve)
+- Visible HP/block/energy/combo/score/gold, battle log, opponent dialogue, duel ladder
+- Title, battle, draft, victory (stars + rank) and defeat screens; best score saved locally
+- Mouse and keyboard (1–9 play, Enter/E end turn, arrows focus, H help, M mute, R restart)
+- Generative WebAudio music and SFX — no audio files; all art is drawn in canvas, no image files
+- `?seed=N` fixes the shuffle; `?shot=title|battle|draft|win|lose` stages the screenshot scenes
+
+## Layout
+
+- `game/index.html` + `game/src/` (`main.js` state machine and screens, `cards.js` card/opponent/relic data, `render.js` canvas art, `audio.js` generative sound)
+- `main.ts` hands the entry in: copies `game/` and `screenshots/` to `/output` and writes `dossier.json` via `vendor/makefun-game.ts` (kit copy, unchanged)
+- `screenshots/` — 4 real renders (battle cover, title, victory, defeat); `shots.json` lists their scenes
+
+## License
+
+MIT — see `LICENSE`.
